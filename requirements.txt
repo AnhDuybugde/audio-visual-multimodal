@@ -1,0 +1,13 @@
+# Phase 1 (dataset inspection) needs only the Python standard library.
+# Install later phases as the training stack is added, e.g.:
+#   numpy
+#   pandas
+#   torch
+#   torchvision
+#   torchaudio
+#   librosa
+#   soundfile
+#   pillow
+#   scikit-learn
+#   tqdm
+#   pyyaml

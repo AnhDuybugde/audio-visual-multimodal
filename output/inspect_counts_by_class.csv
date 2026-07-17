@@ -1,0 +1,9 @@
+split,class,n_samples,n_segments
+train,ambient,5966,1248
+train,leaf,1670,242
+train,twig,1564,242
+train,trunk,1476,232
+test,ambient,1131,140
+test,leaf,293,40
+test,twig,333,39
+test,trunk,461,45
