@@ -56,3 +56,13 @@ mlruns/
 *.pth
 *.ckpt
 *.onnx
+
+# Kaggle bootstrap materialization (regenerated from notebook embeds / src/)
+_av_paper_repo/
+
+# Cached feature tensors (rebuild via 00_shared_ml_setup)
+output/ml_audio/features/**/*.npz
+*.npz
+
+# Local training run trees under output (keep tables/splits via explicit paths)
+output/ml_audio/runs/

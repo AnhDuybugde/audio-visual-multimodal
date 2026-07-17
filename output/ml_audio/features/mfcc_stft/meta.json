@@ -1,0 +1,13 @@
+{
+  "feature_type": "mfcc_stft",
+  "raw_dim": 1131,
+  "n_train": 200,
+  "n_val": 50,
+  "n_test": 50,
+  "sample_rate": 16000,
+  "audio_seconds": 0.8,
+  "stft_n_fft": 512,
+  "stft_hop": 256,
+  "n_mfcc": 40,
+  "smoke": true
+}

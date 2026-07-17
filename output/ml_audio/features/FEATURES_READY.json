@@ -1,0 +1,76 @@
+{
+  "features": {
+    "fft": {
+      "feature_type": "fft",
+      "raw_dim": 6401,
+      "n_train": 200,
+      "n_val": 50,
+      "n_test": 50,
+      "sample_rate": 16000,
+      "audio_seconds": 0.8,
+      "stft_n_fft": 512,
+      "stft_hop": 256,
+      "n_mfcc": 40,
+      "smoke": true
+    },
+    "stft": {
+      "feature_type": "stft",
+      "raw_dim": 771,
+      "n_train": 200,
+      "n_val": 50,
+      "n_test": 50,
+      "sample_rate": 16000,
+      "audio_seconds": 0.8,
+      "stft_n_fft": 512,
+      "stft_hop": 256,
+      "n_mfcc": 40,
+      "smoke": true
+    },
+    "mfcc": {
+      "feature_type": "mfcc",
+      "raw_dim": 360,
+      "n_train": 200,
+      "n_val": 50,
+      "n_test": 50,
+      "sample_rate": 16000,
+      "audio_seconds": 0.8,
+      "stft_n_fft": 512,
+      "stft_hop": 256,
+      "n_mfcc": 40,
+      "smoke": true
+    },
+    "mfcc_stft": {
+      "feature_type": "mfcc_stft",
+      "raw_dim": 1131,
+      "n_train": 200,
+      "n_val": 50,
+      "n_test": 50,
+      "sample_rate": 16000,
+      "audio_seconds": 0.8,
+      "stft_n_fft": 512,
+      "stft_hop": 256,
+      "n_mfcc": 40,
+      "smoke": true
+    }
+  },
+  "cfg": {
+    "seed": 42,
+    "sample_rate": 16000,
+    "audio_seconds": 0.8,
+    "n_dims_min": 80,
+    "n_dims_max": 240,
+    "n_search_iter": 3,
+    "primary_metric": "val_multiclass_f1",
+    "stft_n_fft": 512,
+    "stft_hop": 256,
+    "n_mfcc": 40,
+    "force_rerun": false,
+    "smoke": true,
+    "smoke_n_train": 200,
+    "smoke_n_val": 50,
+    "smoke_n_test": 50,
+    "n_search_iter_smoke": 3,
+    "n_jobs": -1,
+    "verbose": 1
+  }
+}

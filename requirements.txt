@@ -1,13 +1,18 @@
-# Phase 1 (dataset inspection) needs only the Python standard library.
-# Install later phases as the training stack is added, e.g.:
-#   numpy
-#   pandas
-#   torch
-#   torchvision
-#   torchaudio
-#   librosa
-#   soundfile
-#   pillow
-#   scikit-learn
-#   tqdm
-#   pyyaml
+# Paper reproduction (Kaggle GPU env usually has torch already)
+numpy
+pandas
+scikit-learn
+matplotlib
+seaborn
+tqdm
+librosa
+soundfile
+Pillow
+transformers
+torch
+torchaudio
+torchvision
+# Classical ML audio branch
+xgboost
+lightgbm
+joblib
