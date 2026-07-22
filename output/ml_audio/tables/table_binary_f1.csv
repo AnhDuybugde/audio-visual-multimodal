@@ -1,8 +1,0 @@
-model_id,model_name,fft,stft,mfcc,mfcc_stft
-lr,Logistic Regression,0.65,0.4117647058823529,0.8750000000000001,0.6153846153846153
-svm,Support Vector Machine,,,,
-et,Extra Trees,,,,
-rf,Random Forest,,,,
-xgb,XGBoost,,,,
-knn,K-Nearest Neighbors,,,,
-lgbm,LightGBM,,,,
