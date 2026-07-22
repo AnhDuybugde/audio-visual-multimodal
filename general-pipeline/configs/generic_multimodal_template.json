@@ -1,0 +1,159 @@
+{
+  "recipe_id": "generic_multimodal_template",
+  "description": "TEMPLATE: declarative class-interaction cascade. Copy, rename classes, redefine when_pred_in/set_pred_to and gates. Lock HPs only after source-side fine-tune.",
+  "schema": {
+    "class_names": ["background", "class_a", "class_b", "class_c"],
+    "label_column": "category",
+    "audio_column": "audio_file",
+    "image_column": "image_file",
+    "group_strip_regex": "_window_\\d+.*$",
+    "specimen_strip_regex": "_segment_\\d+.*$"
+  },
+  "protocol": {
+    "mode": "domain_shift",
+    "source_name": "source_train",
+    "target_name": "target_test",
+    "forbid_target_in_selection": true,
+    "forbid_filename_class_features": true,
+    "single_target_open": true
+  },
+  "source_csv": "path/to/source/dataset.csv",
+  "target_csv": "path/to/target/dataset.csv",
+  "source_media_dir": "path/to/source",
+  "target_media_dir": "path/to/target",
+  "features": {
+    "modalities": {
+      "audio_handcrafted": {
+        "role": "audio_features",
+        "source": "path/to/audio_src_X.npy",
+        "target": "path/to/audio_tgt_X.npy"
+      },
+      "audio_ssl": {
+        "role": "ssl_audio",
+        "source": "path/to/ssl_src_X.npy",
+        "target": "path/to/ssl_tgt_X.npy"
+      },
+      "image": {
+        "role": "image_embed",
+        "source": "path/to/img_src_X.npy",
+        "target": "path/to/img_tgt_X.npy"
+      }
+    },
+    "source_views": {}
+  },
+  "base": {
+    "segment_outputs": "path/to/base_segment_outputs.npz",
+    "note": "NPZ: segment_ids, pred_h, pred_m, p_meta"
+  },
+  "fusion": {
+    "type": "class_interaction_cascade",
+    "locked": false,
+    "lock_note": "Set locked=true only after fine-tuning thresholds/biases on SOURCE.",
+
+    "base_decode": {
+      "type": "prefer_class_from_head",
+      "meaning": "Prefer hierarchical head when it predicts preferred_class; else meta head.",
+      "preferred_class": "class_b",
+      "prefer_head": "pred_h",
+      "else_head": "pred_m",
+      "soft_key": "p_meta"
+    },
+
+    "detectors": {
+      "score_b_mm": {
+        "meaning": "P(class_b) residual multimodal",
+        "positive_class": "class_b",
+        "group": "lift_primary",
+        "feature_pack": {
+          "source": ["audio_handcrafted", "audio_ssl", "image"],
+          "target": ["audio_handcrafted", "audio_ssl", "image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "L2 inverse strength (tune on source)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      },
+      "score_not_background_mm": {
+        "meaning": "P(not background) multimodal",
+        "positive_classes": ["class_a", "class_b", "class_c"],
+        "group": "lift_primary",
+        "feature_pack": {
+          "source": ["audio_handcrafted", "audio_ssl", "image"],
+          "target": ["audio_handcrafted", "audio_ssl", "image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "L2 inverse strength (tune on source)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      }
+    },
+
+    "cascade_steps": [
+      {
+        "id": "lift_primary",
+        "enabled": true,
+        "meaning": "background may become class_b when residual scores agree — redefine for your residual error mode.",
+        "when_pred_in": ["background"],
+        "set_pred_to": "class_b",
+        "gates": [
+          {
+            "score": "score_b_mm",
+            "op": ">=",
+            "threshold": 0.5,
+            "threshold_meaning": "min P(class_b) to allow rewrite (tune on source)"
+          },
+          {
+            "score": "score_not_background_mm",
+            "op": ">=",
+            "threshold": 0.1,
+            "threshold_meaning": "min P(not background) (tune on source)"
+          }
+        ]
+      }
+    ],
+
+    "material_decode": {
+      "enabled": true,
+      "meaning": "Optional pairwise/material confusion fix among non-protected classes.",
+      "apply_when_pred_in": ["class_a", "class_c"],
+      "protect_classes": ["class_b"],
+      "decode_classes": ["class_a", "class_b", "class_c"],
+      "temperature": 1.0,
+      "temperature_meaning": "soft temperature before bias",
+      "logit_bias": {
+        "class_a": 0.0,
+        "class_b": 0.0,
+        "class_c": 0.0
+      },
+      "logit_bias_meaning": {
+        "class_a": "tune on source if A is over-called",
+        "class_b": "usually 0 if protected",
+        "class_c": "tune on source if C is over-called"
+      }
+    }
+  },
+  "eval": {
+    "expected_macro_f1": null,
+    "tolerance": 1e-4,
+    "level": "window_rows"
+  },
+  "ablation": {
+    "variants": [
+      {"name": "full", "use_base": true, "use_lift_primary": true, "use_material": true},
+      {"name": "base_only", "use_base": true, "use_lift_primary": false, "use_material": false},
+      {"name": "no_lift", "use_base": true, "use_lift_primary": false, "use_material": true},
+      {"name": "no_material", "use_base": true, "use_lift_primary": true, "use_material": false}
+    ],
+    "modality_drop": []
+  }
+}

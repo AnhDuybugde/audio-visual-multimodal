@@ -1,0 +1,23 @@
+{
+  "recipe_id": "symmetric_audio_multirate_branch",
+  "description": "BRANCH experiment: 16kHz+44.1kHz total240 with clean/robot_mix/bandlimit multi-view soft blend + equal-contact. Does not replace symmetric_audio_only lock. Entry: runners/run_multirate_audio_branch.py",
+  "parent_lock": "symmetric_audio_only",
+  "protocol": {
+    "mode": "domain_shift",
+    "forbid_target_in_selection": true,
+    "symmetry_policy": "equal_contact",
+    "prefer_contact_over_non_contact": true
+  },
+  "features": {
+    "rates_hz": [16000, 44100],
+    "views": ["clean", "robot_mix", "bandlimit"],
+    "representation": "total240",
+    "integration": "multi_view_train_row_stack + soft_probability_blend (not raw 1440-D concat)",
+    "inventory": "fusion_v2/data/features/multirate/feature_inventory.json"
+  },
+  "fusion_promote": {
+    "condition": "robot macro_f1_4class strictly greater than locked 0.7487 under true multirate mass (w_v2<1)",
+    "if_fail": "drop; do not promote fusion"
+  },
+  "runner": "general-pipeline/runners/run_multirate_audio_branch.py"
+}

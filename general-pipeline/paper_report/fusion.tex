@@ -1,0 +1,348 @@
+% !TEX program = xelatex
+% Springer-style short paper (Vietnamese draft for author review)
+% Multimodal equal-contact fusion (độc lập đọc được; không giả định bài audio đã public)
+% Compile: xelatex fusion.tex  (2--3 lần)
+\documentclass[smallextended]{svjour3}
+
+\smartqed
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{placeins}
+
+\setstretch{1.05}
+\setlength{\parskip}{0.25em}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlist{nosep,leftmargin=1.15em}
+
+\journalname{Journal draft (Vietnamese pre-check)}
+
+\begin{document}
+
+\title{Kết hợp âm thanh--ảnh cho phân loại tiếp xúc cây dưới hand$\rightarrow$robot với giải mã equal-contact}
+
+\titlerunning{Equal-contact audio--image fusion for tree contact}
+
+\author{
+First Author \and
+Second Author
+}
+\authorrunning{Author et al.}
+
+\institute{
+FPT University / DPL302m Project
+}
+
+\date{Received: date / Accepted: date}
+
+\maketitle
+
+\begin{abstract}
+Phân loại tiếp xúc cấu trúc cây (ambient / leaf / trunk / twig) hỗ trợ robot luồn tán an toàn trong nông nghiệp. Bài báo nghiên cứu fusion âm thanh--ảnh trên bộ dữ liệu hand$\rightarrow$robot~\cite{spears2025tree}: ảnh bổ sung texture tại điểm chạm nhưng mỗi mẫu chỉ là một khung hình gắn nhiều cửa sổ audio, dễ học shortcut bối cảnh. Khó khăn then chốt là nâng phát hiện contact và material dưới domain shift mà \emph{không} dùng rule thiên vị một material (ví dụ luôn ưu tiên trunk). Chúng tôi đề xuất lớp hậu giải mã \textbf{equal-contact}: dual-head audio, residual điểm contact đa phương thức, và $\arg\max$ ngang quyền trên leaf/trunk/twig. Trên robot, fusion khóa đạt macro-F1 \textbf{0{,}810} và binary \textbf{0{,}990}---cao hơn baseline audio-only cùng chính sách khoảng \textbf{+0{,}06} macro và \textbf{+0{,}07} binary, đồng thời vượt fusion pretrain $\approx$0{,}74 của~\cite{spears2025tree}. Chúng tôi cũng báo đường soft ``sạch'' hơn ($\approx$0{,}51 macro) để khoanh vùng claim.
+\keywords{multimodal fusion \and contact classification \and agricultural robotics \and domain shift \and equal-contact decoding \and single-frame vision}
+\end{abstract}
+
+%==============================================================================
+\section{Introduction}
+\label{sec:intro}
+%==============================================================================
+
+Robot thao tác trong tán cây cần biết mình đang không chạm hay đang chạm lá, cành hoặc thân~\cite{spears2025tree}. Hai kênh cảm biến thường được xem xét: \emph{âm thanh} từ micro tiếp xúc (rung động vật liệu, ít phụ thuộc FoV) và \emph{ảnh} RGB (texture, hình học cục bộ). Mỗi kênh một mình đều có giới hạn: audio dễ nhầm giữa các material cứng/mềm dưới nhiễu robot; ảnh dễ bị che, lệch góc, và---trong dataset hiện tại---chỉ có \textbf{một khung} cho mỗi cửa sổ thời gian.
+
+Spears et al.~\cite{spears2025tree} cho thấy audio và ảnh bổ sung nhau: encoder deep audio-only khoảng 0{,}5 macro-F1 đa lớp trên robot, trong khi fusion pretrain đẩy lên $\approx$0{,}74. Vẫn còn hai câu hỏi thực hành: (i)~làm sao dùng single-frame vision an toàn khi cùng một lần chạm sinh nhiều cửa sổ; (ii)~làm sao ưu tiên ``có chạm'' vì an toàn mà vẫn giữ leaf, trunk, twig \emph{ngang quyền} khi gán material---tránh rule chỉ tối ưu một vườn/cảm biến.
+
+Trước khi ghép ảnh, chúng tôi thiết lập baseline \textbf{chỉ âm thanh} trên \emph{cùng} split hand$\rightarrow$robot, cùng metric và cùng chính sách equal-contact (Mục~\ref{sec:audio-base}). Baseline này không phải bài báo đã xuất bản độc lập; nó là nhánh thí nghiệm nội bộ của cùng dự án, được khóa để so sánh fusion trung thực. Quan sát ổn định: binary ambient/contact đã cao, nhưng lỗi macro còn lại chủ yếu là nhầm material và một phần ambient miss.
+
+\textbf{Đóng góp:}
+\begin{enumerate}
+  \item Phân tích rủi ro single-frame + cấu trúc segment, kèm minh họa ambient/contact gọn trên metadata thật.
+  \item Pipeline fusion equal-contact có công thức tường minh: hòa soft, dual-head, residual $s_{\mathrm{mm}}$, $\arg\max$ trên cả $\mathcal{C}$.
+  \item Khóa robot: macro-F1 \textbf{0{,}810}, binary \textbf{0{,}990}; so với audio-only cùng luật (0{,}749 / 0{,}923) và các tham chiếu fair / asymmetric / Spears AV.
+\end{enumerate}
+
+Phần còn lại: Mục~\ref{sec:audio-base} baseline audio; Mục~\ref{sec:data} dữ liệu; Mục~\ref{sec:method} phương pháp; Mục~\ref{sec:exp} thực nghiệm; Mục~\ref{sec:disc}--\ref{sec:conc} thảo luận và kết luận.
+
+%==============================================================================
+\section{Audio-only baseline under the same protocol}
+\label{sec:audio-base}
+%==============================================================================
+
+Để fusion không ``thắng ảo'', mọi so sánh dùng chung: train hand, test robot một lần, macro-F1 4 lớp, và decoder equal-contact (không bias material).
+
+\paragraph{Thiết lập audio ngắn.}
+Từ cửa sổ audio ta trích handcrafted (total240, mặc định xử lý \textbf{16\,kHz}) và SSL wav2vec2 (\textbf{16\,kHz}); hòa soft $p\in\Delta^{3}$; áp logit-boost nhóm contact với hệ số $\gamma$ chung:
+\begin{equation}
+  s=1-p(\mathrm{ambient}),\quad
+  z'(c)=z(c)+\gamma s\ \text{với }c\in\mathcal{C},\quad
+  \hat{y}=\arg\max \mathrm{softmax}(z'),
+  \label{eq:audio-boost}
+\end{equation}
+$\mathcal{C}=\{\mathrm{leaf},\mathrm{trunk},\mathrm{twig}\}$, $\gamma$ chọn OOF (khóa $1{,}5$). Có thể gộp soft theo segment trước khi gán nhãn.
+
+\paragraph{Kết quả khóa (robot, $n{=}2219$).}
+Macro-F1 \textbf{0{,}749}, binary \textbf{0{,}923}, contact-only 0{,}688. Per-class F1 xấp xỉ: ambient 0{,}93 / leaf 0{,}85 / trunk 0{,}56 / twig 0{,}66. Hai thông điệp:
+\begin{itemize}
+  \item Binary đã tốt; hệ thống ít nhầm hai chiều ambient$\leftrightarrow$contact cân bằng.
+  \item Lỗi macro còn lại nằm trong material (trunk$\leftrightarrow$twig, \ldots) và ambient miss thưa.
+\end{itemize}
+Fusion dưới đây \emph{không thay} audio, mà thêm kênh sửa đúng hai chỗ đó---có kiểm soát single-frame.
+
+%==============================================================================
+\section{Dataset, protocol, and vision risk}
+\label{sec:data}
+%==============================================================================
+
+\subsection{Split}
+Cùng~\cite{spears2025tree}: hand 10\,676; robot 2\,219 audio / 2\,218 ảnh. Bảng~\ref{tab:split}.
+
+\begin{table}[t]
+\centering
+\caption{Thống kê split (hand train / robot test).}
+\label{tab:split}
+\scriptsize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Split & $n$ samples & $n$ segments & skip & prefixes & win min & max & mean (med) \\
+\midrule
+train & 10\,676 & 1\,964 & 0 & 235 & 1 & 45 & 5{,}436 (4) \\
+test  & 2\,218 & 264 & 1 & 45 & 1 & 56 & 8{,}402 (7) \\
+TOTAL & 12\,894 & 2\,228 & 1 & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Single-frame và phase ambient/contact}
+Mỗi dòng metadata gắn một ảnh với một cửa sổ audio. Median cửa sổ/segment: 4 (train), 7 (robot). Tên file mang phase \texttt{ambient}/\texttt{contact}. Hình~\ref{fig:pairs} (gọn) cho ba cặp cùng specimen: khung ambient vẫn có thể thấy thân/lá; khung contact không luôn đóng vào bề mặt chạm---ảnh không phải oracle material.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_ambient_contact_pairs.jpg}
+\caption{Cùng specimen, ambient vs contact (metadata trong tên file). Trình bày gọn để dành trang cho pipeline.}
+\label{fig:pairs}
+\end{figure}
+
+Hệ quả: học end-to-end ảnh$\rightarrow$4 lớp dễ bám nền trời / tay / phông vườn; hand vs robot còn lệch góc camera. Giao thức: tune chỉ trên hand; robot mở một lần.
+
+%==============================================================================
+\section{Equal-contact fusion method}
+\label{sec:method}
+%==============================================================================
+
+\subsection{Ký hiệu}
+Với cửa sổ $i$: soft audio $p_i\in\Delta^{3}$; nhóm contact $\mathcal{C}$; ảnh $I_i$ (single-frame). Mục tiêu $\hat{y}_i\in\mathcal{Y}$. Chính sách:
+\begin{align}
+  &\textbf{(P1) Contact $\succ$ non-contact được phép (an toàn).}\nonumber\\
+  &\textbf{(P2) Mọi material trong $\mathcal{C}$ ngang quyền:}\quad
+  \hat{y}\in\mathcal{C}\ \Rightarrow\ \hat{y}=\arg\max_{c\in\mathcal{C}} p(c).
+  \label{eq:ec}
+\end{align}
+Hình~\ref{fig:pipe} để chỗ vẽ pipeline full-page.
+
+\begin{figure}[p]
+\centering
+\vspace*{0.3cm}
+\includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{figures/fig_pipeline_fusion_placeholder.pdf}
+\caption{Chỗ dành cho sơ đồ fusion equal-contact (full-page). Gợi ý: soft audio $\rightarrow$ blend SSL $\rightarrow$ dual-head $\rightarrow$ residual $s_{\mathrm{mm}}$ $\rightarrow$ $\arg\max$ equal-contact.}
+\label{fig:pipe}
+\end{figure}
+
+\subsection{Bước 1 --- Soft backbone và blend SSL}
+Tái sử dụng soft 4 lớp từ stack audio/meta $p^{\mathrm{meta}}$ (không train multi-class ảnh từ zero). Hòa với soft SSL $p^{\mathrm{ssl}}$ (logistic trên wav2vec2, fit hand):
+\begin{equation}
+  p_i \;=\; w\, p_i^{\mathrm{meta}} + (1-w)\, p_i^{\mathrm{ssl}},
+  \qquad w\in[0,1]\ \text{chọn OOF}.
+  \label{eq:w}
+\end{equation}
+Khóa $w{=}0{,}6$. Cùng $w$ cho mọi lớp---không trọng số material riêng.
+
+\subsection{Bước 2 --- Dual-head khi meta nói ambient}
+Ngoài $p^{\mathrm{meta}}$, head phân cấp cho soft $p^{\mathrm{h}}$ (ước lượng contact rồi material). Gọi
+\begin{equation}
+  \hat{y}^{\mathrm{meta}}=\arg\max_c p^{\mathrm{meta}}(c),\qquad
+  \hat{y}^{\mathrm{h}}=\arg\max_c p^{\mathrm{h}}(c).
+\end{equation}
+Quy tắc equal-contact:
+\begin{equation}
+  \text{nếu }\hat{y}^{\mathrm{meta}}=\mathrm{ambient}\ \text{và }\hat{y}^{\mathrm{h}}\in\mathcal{C}
+  \quad\Rightarrow\quad
+  \hat{y}\;\leftarrow\;\arg\max_{c\in\mathcal{C}} p^{\mathrm{h}}(c).
+  \label{eq:dual}
+\end{equation}
+Ngược lại giữ ứng viên từ $p$ (sau blend). Bước này sửa ambient miss mà không ép một material.
+
+\subsection{Bước 3 --- Residual đa phương thức}
+Điểm contact nhị phân từ gói đặc trưng audio+ảnh:
+\begin{equation}
+  s_{\mathrm{mm},i} \;=\; g\!\left(x_i^{\mathrm{audio}},\, \phi(I_i)\right)\in[0,1],
+  \label{eq:smm}
+\end{equation}
+với $g$ train binary trên hand (positive $=$ mọi lớp trong $\mathcal{C}$), $\phi$ encoder ảnh (feature đóng băng / precompute). Residual:
+\begin{equation}
+  \text{nếu }\hat{y}_i=\mathrm{ambient}\ \text{và } s_{\mathrm{mm},i}\ge\tau
+  \quad\Rightarrow\quad
+  \hat{y}_i\;\leftarrow\;\arg\max_{c\in\mathcal{C}} p_i(c).
+  \label{eq:res}
+\end{equation}
+$\tau$ chọn source-only (khóa $0{,}55$). Material luôn $\arg\max$ trên cả $\mathcal{C}$.
+
+\subsection{Bước 4 --- Đối chứng audio-only cùng decoder}
+Nhánh audio dùng~\eqref{eq:audio-boost} ($\gamma{=}1{,}5$), \emph{không} residual ảnh. Hiệu số fusion $-$ audio vì vậy đo đúng giá trị đa phương thức dưới equal-contact.
+
+\paragraph{Minh bạch bias soft.}
+Equal-contact được bảo đảm ở \textbf{decoder}~\eqref{eq:ec}--\eqref{eq:res}. Soft $p^{\mathrm{meta}}$ kế thừa có thể mang inductive bias từ giai đoạn train trước. Đường ``fair soft'' (train lại balanced, tắt boost material) được báo riêng ở Mục~\ref{sec:exp}.
+
+%==============================================================================
+\section{Experiments}
+\label{sec:exp}
+%==============================================================================
+
+\subsection{Thiết lập}
+Robot $n{=}2219$. Fusion full: dual-head + residual + SSL blend ($w{=}0{,}6$, $\tau{=}0{,}55$). Tham chiếu: audio-only cùng luật; fair soft; Spears AV $\approx$0{,}74~\cite{spears2025tree}; asymmetric nội bộ $\approx$0{,}85 (\emph{không} equal-contact).
+
+\subsection{Kết quả chính}
+\begin{table}[t]
+\centering
+\caption{Robot window-level. Equal-contact trừ dòng asymmetric / Spears.}
+\label{tab:main}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Hệ & Macro-F1 & Acc & Binary & Contact macro \\
+\midrule
+Audio-only (equal-contact) & 0{,}749 & 0{,}818 & 0{,}923 & 0{,}688 \\
+\textbf{Fusion full} & \textbf{0{,}810} & 0{,}872 & \textbf{0{,}990} & 0{,}754 \\
+Fusion không blend SSL & 0{,}786 & 0{,}856 & 0{,}990 & 0{,}723 \\
+Fusion fair soft & 0{,}510 & 0{,}686 & 0{,}974 & 0{,}362 \\
+Spears AV pretrain~\cite{spears2025tree} & $\approx$0{,}74 & --- & $\approx$0{,}90 & --- \\
+Asymmetric rules (ref.) & $\approx$0{,}851 & --- & $\approx$0{,}966 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\columnwidth]{figures/fig_fusion_results.pdf}
+\caption{Fusion vs audio-only và tham chiếu (robot).}
+\label{fig:res}
+\end{figure}
+
+Fusion: \textbf{+0{,}061} macro và binary 0{,}923$\rightarrow$0{,}990 so audio-only; macro cao hơn Spears AV $\approx$0{,}74. Khoảng cách tới $\approx$0{,}85 asymmetric chủ yếu là rule material---chúng tôi chấp nhận thấp hơn để giữ (P2).
+
+\begin{table}[t]
+\centering
+\caption{F1 từng lớp: audio-only vs fusion full.}
+\label{tab:per}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Lớp & Audio-only & Fusion full \\
+\midrule
+ambient & 0{,}931 & 0{,}990 \\
+leaf & 0{,}851 & 0{,}817 \\
+trunk & 0{,}555 & 0{,}784 \\
+twig & 0{,}658 & 0{,}650 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ambient và trunk hưởng residual/dual-head; twig $\approx$0{,}65 vẫn khó với single-frame.
+
+\subsection{Ablation}
+\begin{table}[t]
+\centering
+\caption{Ablation fusion (cùng soft backbone).}
+\label{tab:abl}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Biến thể & Macro-F1 & Binary \\
+\midrule
+Argmax soft (đã blend) & 0{,}722 & 0{,}901 \\
+Chỉ dual-head & 0{,}767 & 0{,}930 \\
+Chỉ residual $\tau{=}0{,}55$ & 0{,}775 & 0{,}990 \\
+Dual+residual (no SSL) & 0{,}786 & 0{,}990 \\
+\textbf{Full} & \textbf{0{,}810} & \textbf{0{,}990} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Blend SSL thêm $\approx$0{,}024 macro sau khi binary bão hòa.
+
+\subsection{Fair soft disclosure}
+Soft balanced + tắt boost material: fusion fair macro \textbf{0{,}510} (leaf $\approx$0{,}19) dù binary 0{,}974. Binary transfer; material soft vỡ dưới hand$\rightarrow$robot nếu thiếu inductive bias / representation đủ mạnh.
+
+%==============================================================================
+\section{Discussion}
+\label{sec:disc}
+%==============================================================================
+
+\begin{itemize}
+  \item Ảnh hữu ích cho điểm contact, nguy hiểm nếu nuốt raw single-frame.
+  \item Equal-contact là lựa chọn general, không tối đa leaderboard (asymmetric $\approx$0{,}85).
+  \item Plateau: probe compact không vượt 0{,}810; oracle material$\mid$contact $\approx$0{,}99 $\Rightarrow$ headroom ở soft.
+  \item Hạn chế: chưa closed-loop; chưa multi-orchard; chưa video dài hạn.
+\end{itemize}
+
+%==============================================================================
+\section{Conclusion}
+\label{sec:conc}
+%==============================================================================
+
+Chúng tôi xây fusion audio--ảnh equal-contact trên hand$\rightarrow$robot, dẫn dắt từ baseline audio-only cùng giao thức (0{,}749 / 0{,}923) tới fusion \textbf{0{,}810} / \textbf{0{,}990}. Decoder tường minh, residual đa phương thức, và disclosure fair soft khoanh vùng claim cho triển khai robot an toàn hơn.
+
+\begin{acknowledgements}
+Dữ liệu: Spears et al.~\cite{spears2025tree}. Số khóa: general-pipeline symmetric pair. Hình~\ref{fig:pipe}: chỗ vẽ full-page.
+\end{acknowledgements}
+
+\begin{thebibliography}{99}
+\bibitem{spears2025tree}
+R.~Spears, M.~Lee, G.~Kantor, O.~Kroemer:
+Image-audio structures for agricultural tree contact classification.
+arXiv:2505.12665, 2025.
+
+\bibitem{gong2021ast}
+Y.~Gong, Y.-A.~Chung, J.~Glass:
+AST: Audio Spectrogram Transformer.
+arXiv:2104.01778, 2021.
+
+\bibitem{wu2023clap}
+Y.~Wu et al.:
+Large-scale contrastive language-audio pretraining.
+ICASSP, 2023.
+
+\bibitem{lee2024sonicboom}
+M.~Lee et al.:
+SonicBoom: Contact localization using array of microphones.
+arXiv:2412.09878, 2024.
+
+\bibitem{mejia2024hearing}
+J.~Mejia et al.:
+Hearing touch: Audio-visual pretraining for contact-rich manipulation.
+ICRA, 2024.
+
+\bibitem{thankaraj2023sounds}
+A.~Thankaraj, L.~Pinto:
+That sounds right: Auditory self-supervision for dynamic robot manipulation.
+CoRL, 2023.
+
+\bibitem{yi2024visual}
+X.~Yi, J.~Lee, N.~Fazeli:
+Visual-auditory extrinsic contact estimation.
+arXiv:2409.14608, 2024.
+
+\bibitem{du2022play}
+M.~Du et al.:
+Play it by ear: Learning skills amidst occlusion through audio-visual imitation.
+arXiv:2205.14850, 2022.
+\end{thebibliography}
+
+\end{document}

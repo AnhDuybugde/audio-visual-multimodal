@@ -89,13 +89,18 @@ def build_tables(paths: Paths) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame
     )
     t2.to_csv(paths.output_dir / "tables" / "table_II_binary.csv", index=False)
 
-    # markdown for report
+    # markdown for report (avoid tabulate dependency)
+    def _md_table(frame: pd.DataFrame) -> str:
+        if frame is None or frame.empty:
+            return "_(empty)_"
+        return "```\n" + frame.to_string(index=False) + "\n```"
+
     md_path = paths.output_dir / "tables" / "tables_report.md"
     with md_path.open("w", encoding="utf-8") as f:
         f.write("### Table I: MULTICLASS (ours vs paper)\n\n")
-        f.write(t1.to_markdown(index=False))
+        f.write(_md_table(t1))
         f.write("\n\n### Table II: BINARY (ours vs paper)\n\n")
-        f.write(t2.to_markdown(index=False))
+        f.write(_md_table(t2))
         f.write("\n")
 
     return df, t1, t2

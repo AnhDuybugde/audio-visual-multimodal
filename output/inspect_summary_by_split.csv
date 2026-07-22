@@ -1,0 +1,4 @@
+split,n_samples,n_segments,n_skipped_incomplete,n_prefixes,windows_per_segment_min,windows_per_segment_max,windows_per_segment_mean,windows_per_segment_median
+train,10676,1964,0,235,1,45,5.436,4.0
+test,2218,264,1,45,1,56,8.402,7.0
+TOTAL,12894,2228,1,,,,,

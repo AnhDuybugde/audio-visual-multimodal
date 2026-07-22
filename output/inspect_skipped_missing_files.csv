@@ -1,0 +1,2 @@
+split,category,segment_key,window_id,audio_file,image_file,audio_exists,image_exists
+test,ambient,umass_tree2_robot_leaf2::segment_2,2,audio/umass_tree2_robot_leaf2_segment_2_window_2_ambient.wav,images/umass_tree2_robot_leaf2_segment_2_window_2_ambient.jpg,1,0

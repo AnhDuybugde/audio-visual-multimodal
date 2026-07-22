@@ -1,0 +1,41 @@
+{
+  "pipelines": [
+    {
+      "id": "fusion_cascade",
+      "module": "pipelines.fusion_cascade",
+      "entry": "run_e2e",
+      "default_recipe": "configs/tree_domain_shift_fusion_cascade.json",
+      "modalities": ["audio", "image"],
+      "supports_domain_shift": true,
+      "supports_iid": true,
+      "notes": "8-stage residual cascade; base soft + binary lifts + material bias"
+    },
+    {
+      "id": "symmetric_contact4",
+      "module": "pipelines.fusion_cascade",
+      "entry": "run_e2e",
+      "default_recipe": "configs/symmetric_contact4_general.json",
+      "modalities": ["audio", "image"],
+      "supports_domain_shift": true,
+      "supports_iid": true,
+      "notes": "equal_contact policy: binary contact lifts + uniform material argmax; no per-class favoritism"
+    },
+    {
+      "id": "ablation",
+      "module": "pipelines.ablation",
+      "entry": "run_ablations",
+      "depends_on": "fusion_cascade",
+      "notes": "Step knock-outs + modality drop with refit detectors"
+    }
+  ],
+  "stages": [
+    {"id": "01_schema", "role": "Freeze class/schema/protocol contract"},
+    {"id": "02_split", "role": "Materialize source vs locked target manifests"},
+    {"id": "03_features", "role": "Load/cache modality embeddings"},
+    {"id": "04_pooled", "role": "Segment-mean pool by group key"},
+    {"id": "05_base_probs", "role": "Base multi-class soft/hard backbone"},
+    {"id": "06_detectors", "role": "Source-only binary residual detectors"},
+    {"id": "07_fusion", "role": "Ordered cascade + material posthoc"},
+    {"id": "08_eval", "role": "Single-open target metrics + predictions"}
+  ]
+}

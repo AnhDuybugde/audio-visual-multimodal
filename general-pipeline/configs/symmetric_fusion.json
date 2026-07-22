@@ -1,0 +1,89 @@
+{
+  "recipe_id": "symmetric_fusion",
+  "description": "FUSION general (v2 improved): audio+image. Prefer contact>non-contact equally for leaf/trunk/twig. Dual-head ambient→contact group lift + multimodal residual contact + source-selected soft blend with SSL aux multi (equal-contact material ensemble). No class-specific trunk/leaf bias.",
+  "schema": {
+    "class_names": ["ambient", "leaf", "trunk", "twig"],
+    "label_column": "category",
+    "audio_column": "audio_file",
+    "image_column": "image_file",
+    "group_strip_regex": "_window_\\d+.*$",
+    "specimen_strip_regex": "_segment_\\d+.*$"
+  },
+  "protocol": {
+    "mode": "domain_shift",
+    "source_name": "source",
+    "target_name": "target",
+    "forbid_target_in_selection": true,
+    "forbid_filename_class_features": true,
+    "single_target_open": true
+  },
+  "source_csv": "dataset/audio_visual_dataset_default/dataset.csv",
+  "target_csv": "dataset/audio_visual_dataset_robo_default/dataset.csv",
+  "source_media_dir": "dataset/audio_visual_dataset_default",
+  "target_media_dir": "dataset/audio_visual_dataset_robo_default",
+  "features": {
+    "modalities": {
+      "audio_handcrafted": {
+        "role": "total240",
+        "source": "fusion_v2/data/features/total240/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/total240/robot_test/X.npy"
+      },
+      "audio_ssl": {
+        "role": "wav2vec2",
+        "source": "fusion_v2/data/features/wav2vec2/hand_train_full_X.npy",
+        "target": "fusion_v2/data/features/wav2vec2/robot_test_X.npy"
+      },
+      "image": {
+        "role": "clip",
+        "source": "fusion_v2/data/features/clip/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/clip/robot_test/X.npy"
+      }
+    },
+    "source_views": {
+      "robot_mix": "fusion_v2/data/features/total240/robot_mix/X.npy"
+    },
+    "use_source_view_for": {
+      "audio_handcrafted": "robot_mix"
+    }
+  },
+  "base": {
+    "segment_outputs": "fusion_v2/data/features/v2_base/segment_rule_stack_v2_base_segment_outputs.npz",
+    "note": "Multi-head audio segment soft (p_meta, p_h, pred_m, pred_h). Dual-head lift is symmetric group-argmax, not paper trunk prefer."
+  },
+  "fusion": {
+    "type": "symmetric_contact_prefer",
+    "symmetry_policy": "equal_contact",
+    "prefer_contact_over_non_contact": true,
+    "class_groups": {
+      "non_contact": ["ambient"],
+      "contact": ["leaf", "trunk", "twig"]
+    },
+    "train": {
+      "n_splits": 5,
+      "random_state": 42,
+      "multi_backend": "logreg",
+      "C_multi": 0.1,
+      "C_contact": 0.05,
+      "C_contact_mm": 0.05,
+      "C_contact_image": 0.03,
+      "decode_mode": "residual",
+      "soft_source": "v2",
+      "use_dual_head": true,
+      "dual_head_source": "v2",
+      "allow_disable_lift": false,
+      "contact_score_mode": "mm",
+      "contact_score_modes": ["mm", "max", "min", "image"],
+      "reselect_on_cache": true,
+      "blend_v2_weight": 0.75,
+      "blend_aux_modality": "audio_ssl",
+      "C_blend_aux": 0.05,
+      "blend_weight_grid": [0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0],
+      "v2_segment_outputs": "fusion_v2/data/features/v2_base/segment_rule_stack_v2_base_segment_outputs.npz",
+      "gamma_grid": [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
+      "thr_grid": [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85]
+    },
+    "material_decode": { "enabled": true }
+  },
+  "ablation": {},
+  "eval": { "expected_macro_f1": null }
+}

@@ -1,0 +1,290 @@
+{
+  "recipe_id": "tree_domain_shift_fusion_cascade",
+  "description": "Tree contact, hand→robot domain shift. Numeric HPs are LOCKED fine-tunes from paper claim; class interactions are declarative (names, not magic indices).",
+  "schema": {
+    "class_names": ["ambient", "leaf", "trunk", "twig"],
+    "label_column": "category",
+    "audio_column": "audio_file",
+    "image_column": "image_file",
+    "group_strip_regex": "_window_\\d+.*$",
+    "specimen_strip_regex": "_segment_\\d+.*$"
+  },
+  "protocol": {
+    "mode": "domain_shift",
+    "source_name": "hand_source",
+    "target_name": "robot_target",
+    "forbid_target_in_selection": true,
+    "forbid_filename_class_features": true,
+    "single_target_open": true
+  },
+  "source_csv": "dataset/audio_visual_dataset_default/dataset.csv",
+  "target_csv": "dataset/audio_visual_dataset_robo_default/dataset.csv",
+  "source_media_dir": "dataset/audio_visual_dataset_default",
+  "target_media_dir": "dataset/audio_visual_dataset_robo_default",
+  "features": {
+    "modalities": {
+      "audio_handcrafted": {
+        "role": "spectral_handcrafted_240",
+        "source": "fusion_v2/data/features/total240/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/total240/robot_test/X.npy"
+      },
+      "audio_ssl": {
+        "role": "wav2vec2_mean_std_1536",
+        "source": "fusion_v2/data/features/wav2vec2/hand_train_full_X.npy",
+        "target": "fusion_v2/data/features/wav2vec2/robot_test_X.npy"
+      },
+      "image": {
+        "role": "clip_vit_b16_768",
+        "source": "fusion_v2/data/features/clip/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/clip/robot_test/X.npy"
+      }
+    },
+    "source_views": {
+      "robot_mix": "fusion_v2/data/features/total240/robot_mix/X.npy"
+    }
+  },
+  "base": {
+    "segment_outputs": "fusion_v2/data/features/v2_base/segment_rule_stack_v2_base_segment_outputs.npz",
+    "note": "Precomputed multi-head base. Decode rule lives under fusion.base_decode (class-named)."
+  },
+  "fusion": {
+    "type": "class_interaction_cascade",
+    "locked": true,
+    "lock_note": "All thresholds and logit biases below are assumed already fine-tuned on SOURCE only. They are locked for the sealed claim — values are data-specific, but every knob is named and meaningful so another task can redefine the interaction graph.",
+
+    "base_decode": {
+      "type": "prefer_class_from_head",
+      "meaning": "If hierarchical head already predicts the preferred contact class, keep it; otherwise trust meta head. Encodes prior that hierarchical head is reliable for that class under domain shift.",
+      "preferred_class": "trunk",
+      "prefer_head": "pred_h",
+      "else_head": "pred_m",
+      "soft_key": "p_meta"
+    },
+
+    "detectors": {
+      "trunk_score_mm": {
+        "meaning": "Residual P(row is trunk) from multimodal pack — used to lift false background toward trunk.",
+        "positive_class": "trunk",
+        "group": "amb_lift",
+        "feature_pack": {
+          "source": ["view:robot_mix", "audio_ssl", "image"],
+          "target": ["audio_handcrafted", "audio_ssl", "image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "L2 inverse strength for trunk residual head (locked fine-tune)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      },
+      "contact_score_mm": {
+        "meaning": "Residual P(contact) = not ambient, multimodal — evidence that background prediction is wrong.",
+        "positive_classes": ["leaf", "trunk", "twig"],
+        "group": "amb_lift",
+        "feature_pack": {
+          "source": ["view:robot_mix", "audio_ssl", "image"],
+          "target": ["audio_handcrafted", "audio_ssl", "image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "L2 inverse strength for contact residual head (locked fine-tune)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      },
+      "contact_score_image": {
+        "meaning": "Image-only P(contact) — secondary evidence, also OR-ed into amb-lift contact gate.",
+        "positive_classes": ["leaf", "trunk", "twig"],
+        "group": "secondary",
+        "feature_pack": {
+          "source": ["image"],
+          "target": ["image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.03,
+          "C_meaning": "L2 inverse strength for image contact head (locked fine-tune)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      },
+      "trunk_score_image": {
+        "meaning": "Image-only P(trunk) — drives secondary ambient→trunk lift.",
+        "positive_class": "trunk",
+        "group": "secondary",
+        "feature_pack": {
+          "source": ["image"],
+          "target": ["image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.1,
+          "C_meaning": "L2 inverse strength for image trunk head (locked fine-tune)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      }
+    },
+
+    "cascade_steps": [
+      {
+        "id": "amb_lift",
+        "enabled": true,
+        "meaning": "Class interaction: ambient can be rewritten to trunk when multimodal residual is confident. Models domain-shift false-background failures.",
+        "when_pred_in": ["ambient"],
+        "set_pred_to": "trunk",
+        "gates": [
+          {
+            "score": "trunk_score_mm",
+            "op": ">=",
+            "threshold": 0.5,
+            "threshold_meaning": "Minimum multimodal trunk probability required to allow ambient→trunk (locked fine-tune)"
+          },
+          {
+            "type": "max_of",
+            "scores": ["contact_score_mm", "contact_score_image"],
+            "op": ">=",
+            "threshold": 0.1,
+            "threshold_meaning": "Minimum contact evidence from multimodal OR image (max) before rewriting ambient (locked fine-tune)",
+            "meaning": "Contact evidence may come from either residual head; take the stronger signal"
+          }
+        ]
+      },
+      {
+        "id": "secondary",
+        "enabled": true,
+        "meaning": "Class interaction: ambient→trunk using image residual only (second chance after amb_lift).",
+        "when_pred_in": ["ambient"],
+        "set_pred_to": "trunk",
+        "gates": [
+          {
+            "score": "trunk_score_image",
+            "op": ">=",
+            "threshold": 0.625,
+            "threshold_meaning": "Image trunk confidence needed for secondary lift (locked fine-tune)"
+          },
+          {
+            "score": "contact_score_image",
+            "op": ">=",
+            "threshold": 0.75,
+            "threshold_meaning": "Image contact confidence needed for secondary lift (locked fine-tune)"
+          }
+        ]
+      }
+    ],
+
+    "material_decode": {
+      "enabled": true,
+      "meaning": "Among material classes that may confuse each other, apply locked logit biases. Protected classes are never rewritten by this step.",
+      "apply_when_pred_in": ["leaf", "twig"],
+      "protect_classes": ["trunk"],
+      "decode_classes": ["leaf", "trunk", "twig"],
+      "temperature": 1.0,
+      "temperature_meaning": "Softmax temperature on base soft scores before bias; 1.0 = pure log-prob",
+      "soft_eps": 1e-12,
+      "soft_eps_meaning": "Numerical floor before log",
+      "logit_bias": {
+        "leaf": -1.3,
+        "trunk": 0.0,
+        "twig": 0.0
+      },
+      "logit_bias_meaning": {
+        "leaf": "Locked fine-tune: down-weight leaf among material confusions (was b_leaf)",
+        "trunk": "No extra bias; trunk already protected from this rewrite path",
+        "twig": "No extra bias on twig (locked 0)"
+      }
+    }
+  },
+  "eval": {
+    "expected_macro_f1": 0.8507810400075331,
+    "tolerance": 1e-4,
+    "level": "window_rows"
+  },
+  "ablation": {
+    "variants": [
+      {
+        "name": "full",
+        "use_base": true,
+        "use_amb_lift": true,
+        "use_secondary": true,
+        "use_material": true
+      },
+      {
+        "name": "no_amb_lift",
+        "use_base": true,
+        "use_amb_lift": false,
+        "use_secondary": true,
+        "use_material": true
+      },
+      {
+        "name": "no_secondary",
+        "use_base": true,
+        "use_amb_lift": true,
+        "use_secondary": false,
+        "use_material": true
+      },
+      {
+        "name": "no_material",
+        "use_base": true,
+        "use_amb_lift": true,
+        "use_secondary": true,
+        "use_material": false
+      },
+      {
+        "name": "base_only",
+        "use_base": true,
+        "use_amb_lift": false,
+        "use_secondary": false,
+        "use_material": false
+      },
+      {
+        "name": "no_base",
+        "use_base": false,
+        "use_amb_lift": true,
+        "use_secondary": true,
+        "use_material": true
+      },
+      {
+        "name": "amb_only_on_base",
+        "use_base": true,
+        "use_amb_lift": true,
+        "use_secondary": false,
+        "use_material": false
+      },
+      {
+        "name": "sec_only_on_base",
+        "use_base": true,
+        "use_amb_lift": false,
+        "use_secondary": true,
+        "use_material": false
+      }
+    ],
+    "modality_drop": [
+      {
+        "name": "no_wav2vec2",
+        "drop_modalities": ["audio_ssl"],
+        "meaning": "Remove SSL audio from any detector feature pack that uses it; refit those detectors"
+      },
+      {
+        "name": "no_image_in_detectors",
+        "drop_modalities": ["image"],
+        "meaning": "Remove image modality from all detector packs; refit"
+      },
+      {
+        "name": "no_audio_handcrafted_in_detectors",
+        "drop_modalities": ["view:robot_mix", "audio_handcrafted"],
+        "meaning": "Remove handcrafted audio views from detector packs; refit"
+      }
+    ]
+  }
+}

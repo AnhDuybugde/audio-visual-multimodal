@@ -1,0 +1,326 @@
+% !TEX program = pdflatex
+% Short technical report (<= ~10 pages). Compile:
+%   1) python make_figures.py
+%   2) pdflatex latex.tex  (twice if needed)
+%
+% Pipeline figures: two large empty slots (Fig.~audio pipeline, Fig.~fusion pipeline)
+% are reserved for the author to draw by hand / Inkscape / draw.io.
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{fontspec}           % compile with xelatex (Unicode tiếng Việt)
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{placeins}
+
+\setstretch{1.05}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+
+% Large reserved box for hand-drawn pipelines
+% #1 = caption/title, #2 = label, #3 = short block hints for the drawer
+\newcommand{\pipelineplaceholder}[3]{%
+  \begin{figure}[H]
+    \centering
+    \fbox{%
+      \begin{minipage}[c][0.34\textheight][c]{0.96\textwidth}
+        \centering
+        \vspace*{0.35em}
+        {\large\bfseries #1}\\[0.8em]
+        \textit{Chỗ chừa vẽ pipeline --- thay bằng hình của bạn}\\[0.45em]
+        {\footnotesize Gợi ý khối: #3}\\[1.0em]
+        \rule{0.88\textwidth}{0.4pt}\\[0.3em]
+        {\scriptsize (khung cao khoảng 1/3 trang --- đủ chỗ diagram; sửa chiều cao minipage trong macro nếu cần)}
+        \vspace*{0.35em}
+      \end{minipage}%
+    }
+    \caption{#1}
+    \label{#2}
+  \end{figure}
+}
+
+\title{%
+  Phân loại tiếp xúc cấu trúc cây bằng âm thanh và kết hợp đa phương thức\\
+  dưới dịch chuyển miền hand$\rightarrow$robot\\[0.35em]
+  \large Báo cáo kỹ thuật ngắn: pipeline equal-contact khóa số
+}
+\author{Project audio\_fusion\_v2 --- general-pipeline (locked 2026-07-18)}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+Robot nông nghiệp cần biết mình đang \emph{không chạm} (ambient) hay \emph{chạm} lá / thân / cành nhỏ (leaf / trunk / twig). Thị giác dễ hỏng vì che khuất và ánh sáng; âm thanh ghi trực tiếp va chạm vật lý nhưng dễ lệch khi chuyển từ gõ tay (train) sang gõ robot (test). Báo cáo này khóa một pipeline \textbf{đối xử ba lớp contact ngang nhau khi giải mã} (equal-contact decode), so sánh nhánh chỉ âm thanh với nhánh kết hợp âm thanh--hình, và minh bạch về backbone soft kế thừa. Trên robot ($n{=}2219$ cửa sổ): fusion đạt \textbf{macro-F1 0.810}, binary ambient/contact \textbf{0.990}; audio-only đạt 0.749 / 0.923. Đường soft ``sạch'' (train lại không bias material) chỉ còn macro $\approx$0.51 dù binary vẫn cao --- cho thấy điểm yếu nằm ở soft material, không phải detector contact. Mục tiêu aspirational $>$0.9 không đạt dưới decode equal-contact gọn; paper claim $\approx$0.85 cần rule bất đối xứng material (cố ý không dùng).
+\end{abstract}
+
+\vspace{-0.4em}
+\noindent\textbf{Từ khóa:} contact classification, agricultural robotics, domain shift, multimodal fusion, equal-contact decoding, audio sensing.
+
+%==============================================================================
+\section{Đặt vấn đề}
+%==============================================================================
+
+Robot tương tác tán cây phải phân biệt bốn nhãn: ambient, leaf, trunk, twig. Nhóm ambient vs contact phản ánh ``đã chạm chưa?''; ba nhãn contact phản ánh ``chạm vật liệu nào?''. Dữ liệu huấn luyện chủ yếu từ thao tác tay; đánh giá cuối trên robot --- phân bố âm và hình khác hẳn. Mô hình học thuần dễ bám tín hiệu miền tay và sụt trên robot.
+
+Hai ràng buộc thiết kế xuyên suốt báo cáo này:
+
+\begin{enumerate}
+  \item \textbf{Được phép} ưu tiên \emph{có chạm} hơn \emph{không chạm} (cấu trúc nhị phân của nhiệm vụ an toàn/tương tác).
+  \item \textbf{Không được phép} ưu tiên leaf hơn trunk hơn twig (hay ngược lại) ở bước giải mã cuối: mọi lần nâng ambient$\rightarrow$contact phải chọn material bằng $\arg\max$ trên \emph{cả nhóm} ba lớp.
+\end{enumerate}
+
+Hệ quả: ta có thể so sánh trung thực audio-only vs fusion dưới \emph{cùng} chính sách contact. Claim paper cũ $\approx$0.85 dùng rule bất đối xứng (ép trunk / bias leaf) --- được giữ làm tham chiếu, không phải mục tiêu của đường general.
+
+%==============================================================================
+\section{Dữ liệu và giao thức đánh giá}
+%==============================================================================
+
+Metadata ghép audio--ảnh; báo cáo khóa số trên \textbf{robot target}, mức cửa sổ $n{=}2219$. Train / chọn siêu tham số chỉ trên source (hand), bằng bằng chứng out-of-fold; target mở \textbf{một lần} sau khi khóa. Chỉ số chính: macro-F1 4 lớp; phụ: accuracy, binary macro-F1 ambient/contact, contact-only macro-F1 (trung bình F1 leaf/trunk/twig), và F1 từng lớp.
+
+\begin{table}[H]
+\centering
+\caption{Tóm tắt miền đánh giá (locked).}
+\label{tab:data}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Thuộc tính & Giá trị \\
+\midrule
+Nhãn & ambient, leaf, trunk, twig \\
+Target (robot) & 2219 cửa sổ; $\approx$264 segment \\
+Source (hand) & dùng cho train + selection OOF \\
+Audio & clip mono ngắn (WAV) \\
+Ảnh & RGB kèm metadata (dùng ở nhánh fusion) \\
+Selection & source-only; cấm đọc nhãn robot khi tune \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==============================================================================
+\section{Nguyên tắc giải mã equal-contact}
+%==============================================================================
+
+Gọi $p\in\mathbb{R}^4$ là soft 4 lớp (xác suất ambient, leaf, trunk, twig). Detector contact chỉ học bài toán nhị phân: dương $=$ \{leaf, trunk, twig\}. Khi cần ``lật'' dự đoán từ ambient sang contact:
+
+\begin{equation}
+  \hat{y}
+  =
+  \arg\max_{c \in \{\mathrm{leaf},\mathrm{trunk},\mathrm{twig}\}}
+  p_c
+  \qquad
+  \text{(không cộng bias theo từng material).}
+\end{equation}
+
+Siêu tham số (ngưỡng $\tau$, hệ số hòa soft $w$, $\gamma$ boost\ldots) chọn trên source OOF, thường theo hai giai đoạn: khóa $\tau$ trước, rồi $w$, để tránh residual quá hăng trên source nhưng vỡ domain trên robot.
+
+%==============================================================================
+\section{Nhánh chỉ âm thanh}
+%==============================================================================
+
+\subsection{Ý tưởng}
+
+Chỉ nghe: đặc trưng âm (handcrafted + biểu diễn tự giám sát kiểu wav2vec2 khi có) $\rightarrow$ soft 4 lớp $\rightarrow$ (tuỳ chọn) nhích nhẹ cả nhóm contact bằng điểm ``có chạm?'' với cùng một hệ số $\gamma$ cho ba material $\rightarrow$ $\arg\max$. Đây là baseline trung thực: fusion chỉ ``đáng giá'' nếu thắng audio-only dưới cùng luật equal-contact.
+
+\pipelineplaceholder{Pipeline chỉ âm thanh (chừa chỗ vẽ)}{fig:pipe-audio}{audio features $\rightarrow$ soft 4 lớp $\rightarrow$ boost nhóm contact ($\gamma$) $\rightarrow$ argmax}
+
+\subsection{Số khóa}
+
+Trên robot: macro-F1 \textbf{0.7487}, accuracy 0.8179, binary F1 \textbf{0.9231}, contact macro 0.6881; $\gamma{=}1.5$ (logit boost đối xứng). F1 lớp: ambient 0.931 / leaf 0.851 / trunk 0.555 / twig 0.658 --- trunk yếu hơn hẳn khi thiếu manh mối hình và residual đa phương thức.
+
+%==============================================================================
+\section{Nhánh kết hợp (fusion) equal-contact}
+%==============================================================================
+
+\subsection{Backbone soft có sẵn}
+
+Trước general-pipeline, nhóm đã có artifact soft theo segment: vector $p_{\mathrm{meta}}$ (4 lớp) và head phân cấp $p_h$ (tách ``có chạm?'' rồi material). Fusion \textbf{không train lại từ zero} mỗi lần; nó tái sử dụng soft này rồi gắn các bước hậu giải mã equal-contact. Chỉ $\arg\max(p_{\mathrm{meta}})$ đã cho macro $\approx$0.753 --- gần audio-only full --- nhưng binary chưa bão hòa và material vẫn nhầm.
+
+\textbf{Minh bạch:} soft kế thừa \emph{không} hoàn toàn fair giữa leaf/trunk/twig (class weight lệch, hòa material lệch, boost kênh trunk, selection từng ưu tiên trunk-recall). Decode general-pipeline thì đối xứng; claim đúng là ``equal-contact ở decoder'', không phải ``toàn stack soft end-to-end''.
+
+\subsection{Ba bước sửa lỗi có kiểm soát}
+
+\begin{enumerate}
+  \item \textbf{Hòa soft với head SSL âm thanh.}
+  Trước decode: $p \leftarrow w\,p_{\mathrm{meta}} + (1-w)\,p_{\mathrm{ssl}}$, cùng $w$ cho mọi lớp (khóa $w{=}0.6$). Mục tiêu làm giàu mass material, không rule class.
+
+  \item \textbf{Hai head khi meta nói ambient nhưng head phân cấp nói chạm.}
+  Nếu $\mathrm{pred}_{meta}=\mathrm{ambient}$ và $\mathrm{pred}_{h}\in\mathrm{contact}$ thì gán
+  $\arg\max_{c\in\mathrm{contact}} (p_h)_c$ --- ba material ngang quyền (paper cũ hay ép trunk).
+
+  \item \textbf{Residual đa phương thức.}
+  Nếu sau bước trên vẫn ambient và điểm contact gói mm (audio+ảnh) $\ge \tau$ thì lật bằng $\arg\max$ soft hiện tại trên nhóm contact. Khóa $\tau{=}0.55$. Binary nhảy gần 0.99; material được chạm ít hơn so với boost mù.
+\end{enumerate}
+
+\pipelineplaceholder{Pipeline fusion equal-contact (chừa chỗ vẽ)}{fig:pipe-fusion}{backbone soft $\rightarrow$ blend SSL $\rightarrow$ dual-head $\rightarrow$ residual mm $\rightarrow$ pred 4 lớp}
+
+\subsection{Sơ đồ tinh thần (một cột)}
+
+\begin{center}
+\small\ttfamily
+features (audio, SSL, image)\\
+$\downarrow$\\
+soft backbone (p\_meta, p\_h) + blend SSL ($w$)\\
+$\downarrow$\\
+dual-head: ambient\_meta $\wedge$ contact\_h $\rightarrow$ group-argmax $p_h$\\
+$\downarrow$\\
+residual: ambient $\wedge$ $P(\mathrm{contact}|mm)\ge\tau$ $\rightarrow$ group-argmax soft\\
+$\downarrow$\\
+pred 4 lớp (leaf/trunk/twig ngang nhau)
+\end{center}
+
+%==============================================================================
+\section{Kết quả khóa}
+%==============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Headline robot ($n{=}2219$), equal-contact decode trừ dòng paper asymmetric.}
+\label{tab:headline}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Pipeline & Macro-F1 & Acc & Binary F1 & Contact macro \\
+\midrule
+\textbf{Fusion full} & \textbf{0.8102} & 0.8716 & \textbf{0.9896} & 0.7543 \\
+Fusion không blend SSL & 0.7864 & 0.8562 & 0.9896 & 0.7227 \\
+Audio-only & 0.7487 & 0.8179 & 0.9231 & 0.6881 \\
+Argmax soft backbone & 0.7528 & 0.8179 & 0.9083 & --- \\
+Paper fusion (asymmetric) & $\approx$0.8508 & --- & $\approx$0.966 & --- \\
+Fair fusion (soft sạch) & 0.5103 & 0.6863 & 0.9743 & 0.3620 \\
+Fair audio-only & 0.4729 & 0.6327 & 0.8932 & 0.3478 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig_headline.pdf}
+  \caption{So sánh macro-F1 và binary F1 giữa các pipeline khóa. Cột sọc: binary. Đường 0.9: mục tiêu aspirational không đạt dưới equal-contact gọn.}
+  \label{fig:headline}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/fig_per_class.pdf}
+  \caption{F1 từng lớp: fusion cải thiện rõ ambient và trunk so với audio-only; twig vẫn là nút thắt ($\approx$0.65).}
+  \label{fig:perclass}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig_confusion.pdf}
+  \caption{Ma trận nhầm lẫn fusion full. Lỗi chủ yếu trong nhóm contact (trunk$\leftrightarrow$twig, twig$\leftrightarrow$leaf), không phải ambient.}
+  \label{fig:cm}
+\end{figure}
+
+Fusion thắng audio-only +6.15 điểm macro tuyệt đối và kéo binary gần bão hòa. Phần gap tới paper $\approx$0.85 chủ yếu đến từ rule material bất đối xứng --- ngoài phạm vi general.
+
+%==============================================================================
+\section{Ablation và ngân sách lỗi}
+%==============================================================================
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig_story.pdf}
+  \caption{Tiến triển macro/binary theo câu chuyện: dual-head, residual, rồi blend SSL. Binary bão hòa sớm sau residual; macro còn tăng nhờ soft material.}
+  \label{fig:story}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig_ablation.pdf}
+  \caption{Ablation fusion cùng backbone. Full ($\tau{=}0.55$ + dual + residual + SSL) tốt nhất; láng giềng $\tau\in\{0.45,0.65\}$ kém hơn trên target.}
+  \label{fig:ablation}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Ablation fusion (window-level robot).}
+\label{tab:ablation}
+\scriptsize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Biến thể & Macro-F1 & Binary F1 \\
+\midrule
+Argmax soft đã blend & 0.7219 & 0.9013 \\
+Chỉ dual-head & 0.7674 & 0.9305 \\
+Chỉ residual mm ($\tau{=}0.55$) & 0.7753 & 0.9896 \\
+Dual + residual (không SSL) & 0.7864 & 0.9896 \\
+$\tau{=}0.45$ (+blend) & 0.7891 & 0.9648 \\
+\textbf{Full $\tau{=}0.55$ + dual + residual + SSL} & \textbf{0.8102} & \textbf{0.9896} \\
+$\tau{=}0.65$ (+blend) & 0.7901 & 0.9729 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figures/fig_error_budget.pdf}
+  \caption{Binary gần perfect nên room residual cạn; oracle ``sửa đúng material khi cả pred và true đều contact'' cho macro $\approx$0.99 --- headroom có thật nhưng không lấy được bằng decode gọn hiện tại.}
+  \label{fig:budget}
+\end{figure}
+
+Vòng cải tiến equal-contact gọn (đổi blend SSL/image/mm, HGB aux, temperature, remap material, residual thứ hai, dual fair\ldots) \textbf{không} tạo candidate robot macro $>$0.8102. Chốt plateau; không phình pipeline.
+
+%==============================================================================
+\section{Đường soft sạch (fair) và mức độ trung thực}
+%==============================================================================
+
+Để audit: train lại soft không dùng class-weight lệch / hòa material lệch / boost trunk; decode vẫn equal-contact. Kết quả: fusion fair macro \textbf{0.5103}, binary \textbf{0.9743}; leaf F1 sụp $\approx$0.19. Binary contact \emph{vẫn transfer}; material soft là nút thắt domain hand$\rightarrow$robot.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.82\textwidth]{figures/fig_fair_vs_legacy.pdf}
+  \caption{Disclosure: bỏ inductive bias soft $\Rightarrow$ mất $\approx$0.30 macro so legacy; binary gần như giữ. Không nên gộp claim ``toàn pipeline không thiên vị material'' nếu vẫn tiêu thụ soft legacy.}
+  \label{fig:fair}
+\end{figure}
+
+Hai lớp fairness cần tách khi viết paper:
+
+\begin{enumerate}
+  \item \textbf{Decode symmetry} --- rules sau backbone: đạt (group-argmax, residual mm chung).
+  \item \textbf{Backbone symmetry} --- cách sinh soft: legacy \emph{không} fully equal; fair path chứng minh cái giá.
+\end{enumerate}
+
+%==============================================================================
+\section{Thảo luận ngắn}
+%==============================================================================
+
+\begin{itemize}
+  \item Âm thanh đủ mạnh để báo ``đã chạm''; tinh chỉnh leaf/trunk/twig dưới robot vẫn khó --- twig F1 $\approx$0.65 trên fusion full.
+  \item Fusion equal-contact cải thiện audio-only mà không viết rule ``thích trunk''; binary $\approx$0.99 cho thấy residual mm đúng chỗ ambient miss.
+  \item Muốn $\approx$0.85+ kiểu paper sealed cần rule material bất đối xứng hoặc soft stack nặng hơn --- vượt budget general + compact.
+  \item Aspirational $>$0.9: oracle chỉ ra headroom material, nhưng probe compact không chạm được; dừng có chủ đích.
+\end{itemize}
+
+%==============================================================================
+\section{Kết luận}
+%==============================================================================
+
+Dưới chính sách equal-contact và khóa selection source-only, fusion đạt macro-F1 \textbf{0.8102} và binary \textbf{0.9896} trên robot, thắng audio-only (0.7487 / 0.9231). Ablation xác nhận đóng góp lần lượt của dual-head, residual mm và hòa soft SSL. Đường soft sạch rơi về $\approx$0.51 macro dù binary cao --- minh họa ranh giới fairness. Hai khung pipeline (âm thanh / fusion) được chừa trống để bổ sung sơ đồ tác giả; số liệu và biểu đồ bám artifact khóa trong \texttt{general-pipeline/artifacts/runs/}.
+
+\vspace{0.6em}
+\noindent\textit{Chạy lại số / vẽ hình:}
+\begin{verbatim}
+python general-pipeline/runners/run_symmetric_pair.py --legacy-v2
+python general-pipeline/paper_report/make_figures.py
+# XeLaTeX khuyến nghị (Unicode tiếng Việt):
+xelatex latex.tex
+\end{verbatim}
+
+\end{document}

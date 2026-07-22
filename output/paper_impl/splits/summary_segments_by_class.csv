@@ -1,0 +1,4 @@
+split,ambient,leaf,twig,trunk,TOTAL
+test,140,40,39,45,264
+train,998,193,194,186,1571
+val,250,49,48,46,393

@@ -16,3 +16,5 @@ torchvision
 xgboost
 lightgbm
 joblib
+
+output/

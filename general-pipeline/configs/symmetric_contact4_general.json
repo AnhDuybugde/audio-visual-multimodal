@@ -1,0 +1,252 @@
+{
+  "recipe_id": "symmetric_contact4_general",
+  "description": "Unbiased 4-class recipe under known contact vs non-contact only. No preferred contact class (leaf/trunk/twig treated identically). Numeric thresholds are SOURCE-tunable but class-agnostic among contact. symmetry_policy=equal_contact is enforced by the engine.",
+  "schema": {
+    "class_names": ["ambient", "leaf", "trunk", "twig"],
+    "label_column": "category",
+    "audio_column": "audio_file",
+    "image_column": "image_file",
+    "group_strip_regex": "_window_\\d+.*$",
+    "specimen_strip_regex": "_segment_\\d+.*$"
+  },
+  "protocol": {
+    "mode": "domain_shift",
+    "source_name": "source",
+    "target_name": "target",
+    "forbid_target_in_selection": true,
+    "forbid_filename_class_features": true,
+    "single_target_open": true
+  },
+  "source_csv": "dataset/audio_visual_dataset_default/dataset.csv",
+  "target_csv": "dataset/audio_visual_dataset_robo_default/dataset.csv",
+  "source_media_dir": "dataset/audio_visual_dataset_default",
+  "target_media_dir": "dataset/audio_visual_dataset_robo_default",
+  "features": {
+    "modalities": {
+      "audio_handcrafted": {
+        "role": "audio_handcrafted",
+        "source": "fusion_v2/data/features/total240/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/total240/robot_test/X.npy"
+      },
+      "audio_ssl": {
+        "role": "audio_ssl",
+        "source": "fusion_v2/data/features/wav2vec2/hand_train_full_X.npy",
+        "target": "fusion_v2/data/features/wav2vec2/robot_test_X.npy"
+      },
+      "image": {
+        "role": "image_embed",
+        "source": "fusion_v2/data/features/clip/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/clip/robot_test/X.npy"
+      }
+    },
+    "source_views": {
+      "robot_mix": "fusion_v2/data/features/total240/robot_mix/X.npy"
+    }
+  },
+  "base": {
+    "segment_outputs": "fusion_v2/data/features/v2_base/segment_rule_stack_v2_base_segment_outputs.npz",
+    "note": "Any multi-class soft p_meta works. Decode is argmax_soft — no preferred head/class."
+  },
+  "fusion": {
+    "type": "class_interaction_cascade",
+    "symmetry_policy": "equal_contact",
+    "locked": false,
+    "lock_note": "Thresholds below are INITIAL placeholders (tune on SOURCE with group CV). After tuning, set locked=true. Values must stay class-agnostic inside contact.",
+
+    "class_groups": {
+      "non_contact": ["ambient"],
+      "contact": ["leaf", "trunk", "twig"],
+      "meaning": "Only binary structure known a priori. Inside contact, no class is special."
+    },
+
+    "base_decode": {
+      "type": "argmax_soft",
+      "meaning": "Hard label = argmax_c p_meta(c). No hierarchical prefer-class, no head that privileges trunk/leaf/twig.",
+      "soft_key": "p_meta"
+    },
+
+    "detectors": {
+      "contact_score_mm": {
+        "meaning": "Binary residual P(contact) from multimodal pack. Positive set = FULL contact group (never a single material class).",
+        "positive_classes": ["leaf", "trunk", "twig"],
+        "group": "contact_lift",
+        "feature_pack": {
+          "source": ["view:robot_mix", "audio_ssl", "image"],
+          "target": ["audio_handcrafted", "audio_ssl", "image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "Shared L2 strength for the single binary contact head (tune on source)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      },
+      "contact_score_image": {
+        "meaning": "Binary residual P(contact) from image only — same positive set as mm head (full contact).",
+        "positive_classes": ["leaf", "trunk", "twig"],
+        "group": "contact_lift",
+        "feature_pack": {
+          "source": ["image"],
+          "target": ["image"]
+        },
+        "fit": {
+          "model": "logistic_regression",
+          "C": 0.05,
+          "C_meaning": "Shared L2 for image contact head (tune on source; same role as mm, different modality)",
+          "class_weight": "balanced",
+          "max_iter": 2000,
+          "random_state": 42,
+          "scale": true
+        }
+      }
+    },
+
+    "cascade_steps": [
+      {
+        "id": "contact_lift_mm",
+        "type": "lift_to_group_argmax",
+        "enabled": true,
+        "meaning": "If base said non-contact but multimodal contact residual is high, flip into CONTACT group and assign the material class by unbiased argmax soft over ALL contact classes (uniform bias).",
+        "when_pred_in": ["ambient"],
+        "assign_group": ["leaf", "trunk", "twig"],
+        "logit_bias": {
+          "leaf": 0.0,
+          "trunk": 0.0,
+          "twig": 0.0
+        },
+        "temperature": 1.0,
+        "gates": [
+          {
+            "score": "contact_score_mm",
+            "op": ">=",
+            "threshold": 0.5,
+            "threshold_meaning": "Min P(contact|mm) to leave ambient (BINARY threshold only; not class-specific). Tune on source CV."
+          }
+        ]
+      },
+      {
+        "id": "contact_lift_image",
+        "type": "lift_to_group_argmax",
+        "enabled": true,
+        "meaning": "Second chance: same rule with image contact residual. Still assigns via full-group argmax (no set_to trunk/leaf/twig).",
+        "when_pred_in": ["ambient"],
+        "assign_group": ["leaf", "trunk", "twig"],
+        "logit_bias": {
+          "leaf": 0.0,
+          "trunk": 0.0,
+          "twig": 0.0
+        },
+        "temperature": 1.0,
+        "gates": [
+          {
+            "score": "contact_score_image",
+            "op": ">=",
+            "threshold": 0.5,
+            "threshold_meaning": "Min P(contact|image) for secondary lift (BINARY only). Tune on source CV."
+          }
+        ]
+      }
+    ],
+
+    "material_decode": {
+      "enabled": true,
+      "meaning": "Symmetric material cleanup: for EVERY contact prediction, re-argmax among the FULL contact group with UNIFORM logit_bias. protect_classes empty = no class is immune. (Alternative legal under equal_contact: protect ALL three contact classes ⇒ material becomes no-op.)",
+      "apply_when_pred_in": ["leaf", "trunk", "twig"],
+      "protect_classes": [],
+      "decode_classes": ["leaf", "trunk", "twig"],
+      "temperature": 1.0,
+      "temperature_meaning": "Shared temperature for all contact classes",
+      "soft_eps": 1e-12,
+      "logit_bias": {
+        "leaf": 0.0,
+        "trunk": 0.0,
+        "twig": 0.0
+      },
+      "logit_bias_meaning": {
+        "leaf": "MUST stay equal to trunk/twig (no per-class favoritism)",
+        "trunk": "MUST stay equal to leaf/twig",
+        "twig": "MUST stay equal to leaf/trunk"
+      }
+    }
+  },
+  "eval": {
+    "expected_macro_f1": null,
+    "tolerance": 1e-4,
+    "level": "window_rows",
+    "note": "Not a paper sealed claim. On tree media this is a symmetric baseline, not 0.8508."
+  },
+  "ablation": {
+    "variants": [
+      {
+        "name": "full",
+        "use_base": true,
+        "use_contact_lift_mm": true,
+        "use_contact_lift_image": true,
+        "use_material": true
+      },
+      {
+        "name": "base_only",
+        "use_base": true,
+        "use_contact_lift_mm": false,
+        "use_contact_lift_image": false,
+        "use_material": false
+      },
+      {
+        "name": "no_contact_lift",
+        "use_base": true,
+        "use_contact_lift_mm": false,
+        "use_contact_lift_image": false,
+        "use_material": true
+      },
+      {
+        "name": "mm_lift_only",
+        "use_base": true,
+        "use_contact_lift_mm": true,
+        "use_contact_lift_image": false,
+        "use_material": true
+      },
+      {
+        "name": "image_lift_only",
+        "use_base": true,
+        "use_contact_lift_mm": false,
+        "use_contact_lift_image": true,
+        "use_material": true
+      },
+      {
+        "name": "no_material",
+        "use_base": true,
+        "use_contact_lift_mm": true,
+        "use_contact_lift_image": true,
+        "use_material": false
+      },
+      {
+        "name": "protect_full_contact_noop_material",
+        "use_base": true,
+        "use_contact_lift_mm": true,
+        "use_contact_lift_image": true,
+        "use_material": false,
+        "note": "Semantic twin of protect_classes=full contact: material off"
+      }
+    ],
+    "modality_drop": [
+      {
+        "name": "no_audio_ssl",
+        "drop_modalities": ["audio_ssl"],
+        "meaning": "Drop SSL from packs; still only binary contact heads"
+      },
+      {
+        "name": "no_image",
+        "drop_modalities": ["image"],
+        "meaning": "Drop image modality from all detectors"
+      },
+      {
+        "name": "no_audio_handcrafted",
+        "drop_modalities": ["view:robot_mix", "audio_handcrafted"],
+        "meaning": "Drop handcrafted audio from packs"
+      }
+    ]
+  }
+}

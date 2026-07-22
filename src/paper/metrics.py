@@ -89,7 +89,12 @@ def run_eval(
     )
     cm_bin = confusion_matrix(yb, pb, labels=[0, 1])
     report = classification_report(
-        y_true, preds, target_names=list(CLASSES), digits=4, zero_division=0
+        y_true,
+        preds,
+        labels=list(range(len(CLASSES))),
+        target_names=list(CLASSES),
+        digits=4,
+        zero_division=0,
     )
 
     metrics = {

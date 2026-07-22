@@ -1,0 +1,75 @@
+{
+  "recipe_id": "symmetric_audio_only_fair",
+  "description": "FAIR audio-only: equal-contact. Learned multi soft on audio pack (balanced weights, no legacy v2). Logit-boost contact group preference. No material favoritism.",
+  "schema": {
+    "class_names": ["ambient", "leaf", "trunk", "twig"],
+    "label_column": "category",
+    "audio_column": "audio_file",
+    "image_column": "image_file",
+    "group_strip_regex": "_window_\\d+.*$",
+    "specimen_strip_regex": "_segment_\\d+.*$"
+  },
+  "protocol": {
+    "mode": "domain_shift",
+    "source_name": "source",
+    "target_name": "target",
+    "forbid_target_in_selection": true,
+    "forbid_filename_class_features": true,
+    "single_target_open": true
+  },
+  "source_csv": "dataset/audio_visual_dataset_default/dataset.csv",
+  "target_csv": "dataset/audio_visual_dataset_robo_default/dataset.csv",
+  "source_media_dir": "dataset/audio_visual_dataset_default",
+  "target_media_dir": "dataset/audio_visual_dataset_robo_default",
+  "features": {
+    "modalities": {
+      "audio_handcrafted": {
+        "role": "total240",
+        "source": "fusion_v2/data/features/total240/hand_train_full/X.npy",
+        "target": "fusion_v2/data/features/total240/robot_test/X.npy"
+      },
+      "audio_ssl": {
+        "role": "wav2vec2",
+        "source": "fusion_v2/data/features/wav2vec2/hand_train_full_X.npy",
+        "target": "fusion_v2/data/features/wav2vec2/robot_test_X.npy"
+      }
+    },
+    "source_views": {
+      "robot_mix": "fusion_v2/data/features/total240/robot_mix/X.npy"
+    },
+    "use_source_view_for": {
+      "audio_handcrafted": "robot_mix"
+    }
+  },
+  "base": {
+    "segment_outputs": null,
+    "note": "Fair audio path: no legacy v2 soft."
+  },
+  "fusion": {
+    "type": "symmetric_contact_prefer",
+    "symmetry_policy": "equal_contact",
+    "prefer_contact_over_non_contact": true,
+    "class_groups": {
+      "non_contact": ["ambient"],
+      "contact": ["leaf", "trunk", "twig"]
+    },
+    "train": {
+      "n_splits": 5,
+      "random_state": 42,
+      "multi_backend": "logreg",
+      "C_multi": 0.1,
+      "C_contact": 0.05,
+      "decode_mode": "logit_boost",
+      "soft_source": "learned",
+      "soft_pack": "audio",
+      "use_dual_head": false,
+      "dual_head_source": "fair",
+      "reselect_on_cache": true,
+      "gamma_grid": [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
+      "thr_grid": [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85]
+    },
+    "material_decode": { "enabled": true }
+  },
+  "ablation": {},
+  "eval": { "expected_macro_f1": null }
+}
