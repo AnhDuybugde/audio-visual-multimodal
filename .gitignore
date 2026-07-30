@@ -66,3 +66,7 @@ output/ml_audio/features/**/*.npz
 
 # Local training run trees under output (keep tables/splits via explicit paths)
 output/ml_audio/runs/
+
+# Ignore Springer Conference Proceedings Template PDF
+Springer_Conference_Proceedings_Template_Updated_2022_01_12.pdf
+
