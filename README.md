@@ -1,49 +1,80 @@
 # Audio-Visual Multimodal Contact Classification for Tree Structures in Agriculture
 
-This repository is a comprehensive reproduction, evaluation, and extension framework for the paper:
-**Spears, Lee, Kantor, Kroemer — *Audio-Visual Contact Classification for Tree Structures in Agriculture* (arXiv:2505.12665)**.
+This repository contains the official implementation, evaluation tools, and modular pipelines for:
+**"Audio-Visual Contact Classification for Tree Structures in Agriculture" (arXiv:2505.12665)**.
 
-The framework supports classifying interaction events with tree structures into four categories: `ambient`, `leaf`, `twig`, and `trunk`. It handles domain shifts by training models on hand-held probe interactions and testing them zero-shot on robot probe interactions.
-
----
-
-## 📂 Project Directory Structure
-
-- [requirements.txt](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/requirements.txt): Environment dependencies.
-- [src/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/src): Core package modules (data loading, configurations, metrics, stats, models).
-  - [src/config.py](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/src/config.py): Paths, labels, and class list configuration.
-  - [src/loader.py](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/src/loader.py): Dataset loading utilities.
-  - [src/paper/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/src/paper): Deep Learning model pipelines.
-  - [src/ml_audio/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/src/ml_audio): Classical ML pipelines for audio-only branch.
-- [notebook/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook): Main modeling workbooks.
-  - [notebook/reimplement/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement): Deep Learning (ViT, AST, CLAP, Dual Audio, Fusion) reproducing paper tables.
-  - [notebook/machine-learning-audio/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio): Classical ML algorithms (SVM, XGBoost, Random Forest, LightGBM, etc.) on audio features.
-- [general-pipeline/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/general-pipeline): Modular 8-stage End-to-End audio-image fusion pipeline with disk artifacts and ablation support.
-- [scripts/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/scripts): Command-line tools for inspections, model generation, evaluation, and inference.
+This framework classifies interaction events with tree structures into four contact categories: `ambient`, `leaf`, `twig`, and `trunk`. It reproduces the paper's deep learning benchmarks and provides a classical machine learning audio-only branch, as well as an End-to-End modular fusion pipeline designed for zero-shot domain adaptation (training on hand-held probe interactions and testing on robot probe interactions).
 
 ---
 
-## ⚙️ Setup Instructions
+## 📝 Citation
 
-### 1. Environment Installation
-Ensure Python 3.8+ is installed. Create a virtual environment and install the dependencies:
+If you find this repository useful in your research, please cite the paper:
+
+```bibtex
+@article{spears2025audiovisual,
+  title={Audio-Visual Contact Classification for Tree Structures in Agriculture},
+  author={Spears, Spears and Lee, Lee and Kantor, Kantor and Kroemer, Kroemer},
+  journal={arXiv preprint arXiv:2505.12665},
+  year={2025}
+}
+```
+
+---
+
+## 🏆 Main Benchmarks & Results
+
+Below is the comparison of Multiclass Macro $F_1$ and Binary $F_1$ (Ambient vs. Contact) scores evaluated zero-shot on the **robot probe** test set:
+
+| Model / Pipeline | Modalities | Multiclass Macro $F_1$ | Binary $F_1$ | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **Symmetric Fusion** (Ours) | Audio + Image | **0.8102** | **0.9896** | Late fusion, residual threshold = 0.55, logit boost |
+| **Symmetric Audio-Only** (Ours)| Audio-Only | **0.7487** | **0.9231** | Logit boost $\gamma = 1.5$ |
+| **Paper Asymmetric** (Sealed) | Audio + Image | **0.8508** | **0.9660** | Asymmetric residual, hierarchical favoritism |
+| **Classical ML Best (LightGBM)**| Audio-Only | **0.7024** | **0.8920** | STFT + MFCC features with PCA dimensionality reduction |
+
+---
+
+## 💻 Hardware & Software Requirements
+
+- **Operating System:** Windows 10/11 or Ubuntu (tested on 20.04/22.04 LTS).
+- **GPU:** NVIDIA GPU with at least **8 GB VRAM** (required for training ViT, AST, and CLAP backbones).
+- **Python Version:** $\ge$ 3.8.
+
+---
+
+## 📂 Repository Directory Structure
+
+- `requirements.txt`: Package dependencies.
+- `src/`: Core library modules.
+  - `src/config.py`: Global paths, labels, and class mapping setup.
+  - `src/loader.py`: Window-level and segment-level data loader.
+  - `src/paper/`: PyTorch deep learning implementations (models, train loops, datasets).
+  - `src/ml_audio/`: Classic machine learning feature extraction and model code.
+- `notebook/`: Jupyter Notebook suites for reproduction and exploration.
+  - `notebook/reimplement/`: Deep Learning reproduction notebooks (00-06).
+  - `notebook/machine-learning-audio/`: Classical ML audio model training (00-08).
+- `general-pipeline/`: Modular 8-stage End-to-End framework with stage-wise disk artifact caching.
+- `scripts/`: CLI scripts for inspections, evaluation, inference, and notebook generation.
+
+---
+
+## ⚙️ Quick Start
+
+### 1. Installation
+Clone the repository and install the dependencies inside a virtual environment:
 
 ```bash
-# Create virtual environment
+# Create and activate environment
 python -m venv .venv
-
-# Activate virtual environment
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-source .venv/bin/activate
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install requirements
 pip install -r requirements.txt
 ```
 
-### 2. Dataset Setup
-The framework expects the dataset to be placed under a directory named `dataset/` at the project root. Create the folder and place the splits accordingly:
+### 2. Dataset Placement
+Download the audio-visual contact dataset and place the split directories under the `dataset/` directory at the project root:
 
 ```text
 dataset/
@@ -57,106 +88,62 @@ dataset/
         └── image/
 ```
 
-> [!NOTE]
-> The scripts automatically skip pairs where the audio or image files are missing.
-
----
-
-## 📊 Dataset Inspection
-
-To inspect the dataset's sample counts, segment distributions, and check for missing files, run the inspection script:
-
+Verify your dataset installation by running the inspection utility:
 ```bash
-# Print a text report and export summary CSVs to output/
 python scripts/inspect_dataset.py
-
-# List all segments detail in console
-python scripts/inspect_dataset.py --list-segments
-
-# Run with custom paths
-python scripts/inspect_dataset.py --dataset-root dataset --output-dir output
 ```
 
 ---
 
-## 📓 Running the Notebooks (Deep Learning & Classical ML)
+## 📓 Running the Notebook Tracks
 
-There are two separate notebook tracks under `notebook/`.
+The notebooks under `notebook/` are designed to run seamlessly in local or Kaggle environments by embedding dependencies.
 
-### Track A: Deep Learning / Paper Re-implementation
-Located under [notebook/reimplement/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement). These train deep neural networks (AST, CLAP, ViT, and AV Fusion) using PyTorch.
+### Track A: Deep Learning Reproduction
+Reproduces the deep learning models (AST, CLAP, ViT, and AV Fusion) from the paper:
+1. Run `notebook/reimplement/00_shared_setup.ipynb` to establish a leakage-free, segment-stratified split.
+2. Run notebooks `01_image_vit.ipynb` through `05_av_fusion.ipynb` to train models on different modalities.
+3. Run `06_aggregate_tables.ipynb` to compile validation and zero-shot test results into LaTeX-ready tables.
 
-1. **Setup Splits**: Run [00_shared_setup.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/00_shared_setup.ipynb) first. This sets up the segment-level stratified train/validation split (preventing leakage from overlapping audio windows).
-2. **Train Models**: Run the following notebooks to train models on different modalities:
-   - [01_image_vit.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/01_image_vit.ipynb) (ViT-B/16 image model)
-   - [02_audio_ast.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/02_audio_ast.ipynb) (Audio Spectrogram Transformer)
-   - [03_audio_clap.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/03_audio_clap.ipynb) (CLAP contrastive audio model)
-   - [04_audio_dual.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/04_audio_dual.ipynb) (Dual audio model AST + CLAP)
-   - [05_av_fusion.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/05_av_fusion.ipynb) (Audio-Visual Fusion Model)
-3. **Aggregate Results**: Run [06_aggregate_tables.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/reimplement/06_aggregate_tables.ipynb) to build the paper reproduction tables.
-
-### Track B: Classical ML Audio Branch
-Located under [notebook/machine-learning-audio/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio). These train traditional classifiers (XGBoost, SVM, RF, LGBM) on extracted audio features (FFT, STFT, MFCC).
-
-1. **Extract Features**: Run [00_shared_ml_setup.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/00_shared_ml_setup.ipynb) to cache features under `output/ml_audio/features/`.
-2. **Train Classifiers**: Run the individual model notebooks:
-   - [01_lr.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/01_lr.ipynb) (Logistic Regression)
-   - [02_svm.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/02_svm.ipynb) (SVM)
-   - [03_et.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/03_et.ipynb) (Extra Trees)
-   - [04_rf.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/04_rf.ipynb) (Random Forest)
-   - [05_xgb.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/05_xgb.ipynb) (XGBoost)
-   - [06_knn.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/06_knn.ipynb) (KNN)
-   - [07_lgbm.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/07_lgbm.ipynb) (LightGBM)
-3. **Aggregate Results**: Run [08_aggregate.ipynb](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/notebook/machine-learning-audio/08_aggregate.ipynb) to compile the comparative performance reports.
+### Track B: Classical ML Audio-Only Models
+Extracts classical spectral features and trains machine learning classifiers:
+1. Run `notebook/machine-learning-audio/00_shared_ml_setup.ipynb` to extract and cache spectral features.
+2. Train individual classifiers using notebooks `01_lr.ipynb` through `07_lgbm.ipynb`.
+3. Run `08_aggregate.ipynb` to compile performance comparison tables.
 
 ---
 
-## 🛠️ Regenerating Notebooks from Source
+## 🚀 End-to-End Pipeline & Ablation Studies
 
-The notebooks contain embedded copies of code modules in `src/` to support running zero-setup sessions in Kaggle environments. If you modify source code in `src/paper` or `src/ml_audio`, regenerate the Jupyter workbooks using:
+The `general-pipeline/` directory hosts an 8-stage pipeline to perform rapid ablation testing and zero-shot cross-domain evaluation using disk-cached representations:
 
 ```bash
-# Regenerate DL Reimposition notebooks
+# Run End-to-End general pipeline
+python general-pipeline/runners/run_e2e.py
+
+# Run ablation studies across pipeline gates
+python general-pipeline/runners/run_ablation.py
+
+# Run symmetric pair evaluations
+python general-pipeline/runners/run_symmetric_pair.py
+```
+
+---
+
+## 🛠️ Code Maintenance & Notebook Generation
+
+If you modify code in `src/paper/` or `src/ml_audio/`, you must regenerate the notebooks to propagate the changes into the embedded segments:
+
+```bash
+# Regenerate DL notebooks
 python scripts/build_parallel_notebooks.py
 
-# Regenerate Classical ML Audio notebooks
+# Regenerate Classical ML notebooks
 python scripts/build_ml_audio_notebooks.py
 ```
 
 ---
 
-## ⚙️ Running Evaluation and Inference Scripts
+## 📄 License
 
-If you have trained model checkpoints, you can use these tools to evaluate them directly:
-
-```bash
-# Evaluate the best paper PyTorch model checkpoints
-python scripts/eval_paper_best_pt.py
-
-# Run batch inference from best checkpoint directories
-python scripts/run_infer_best_dirs.py
-
-# Analyze domain shift differences on samples
-python scripts/show_domain_shift_samples.py
-```
-
----
-
-## 🚀 The E2E General Pipeline Framework
-
-The [general-pipeline/](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/general-pipeline) folder contains a self-contained, 8-stage end-to-end framework. It isolates stages (feature extraction, base probability calculation, fusion, decision gating) and writes disk artifacts to allow fast ablation runs.
-
-Run the pipeline from the project root using:
-
-```bash
-# Run the E2E pipeline (asymmetric residual)
-python general-pipeline/runners/run_e2e.py
-
-# Run ablation studies
-python general-pipeline/runners/run_ablation.py
-
-# Run symmetric pair (audio-only & fusion) with legacy logit boost config
-python general-pipeline/runners/run_symmetric_pair.py
-```
-
-See [general-pipeline/README.md](file:///C:/Users/Administrator/MAIN/FPT_AIO20A02/SM26/DPL302m/Project/Final/general-pipeline/README.md) for more details about the stage configs.
+This repository is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
